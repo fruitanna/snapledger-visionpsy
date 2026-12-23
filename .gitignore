@@ -1,0 +1,5 @@
+ledger.db
+__pycache__/
+*.gguf
+models/
+llama/

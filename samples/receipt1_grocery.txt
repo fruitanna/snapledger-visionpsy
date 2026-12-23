@@ -1,0 +1,8 @@
+SUNNY MARKET
+2026-12-20
+Milk 1gal 4.50
+Bread loaf 3.25
+Eggs dozen 6.75
+SUBTOTAL 14.50
+TAX 1.16
+TOTAL 15.66
