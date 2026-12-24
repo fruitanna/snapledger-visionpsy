@@ -6,7 +6,7 @@ mmproj q8 (113,564,288 B) via llama.cpp b13638 `llama-mtmd-cli`,
 CPU only (`-ngl 0 --jinja --temp 0`), Linux VM, Python 3.12.3,
 prompt in `prompt.txt`. Raw answers below are verbatim model output.
 Rule-baseline results (labelled NOT VisionPsy) are in git history /
-`python3 app.py demo`; 5 unit tests pass.
+`python3 app.py demo`; 17 unit tests pass.
 
 ## Example 1 — clean grocery receipt (`samples/receipt1_grocery.png`)
 - Expected: SUNNY MARKET, 2026-12-20, items 4.50+3.25+6.75, subtotal 14.50, tax 1.16, total 15.66
@@ -37,7 +37,7 @@ Rule-baseline results (labelled NOT VisionPsy) are in git history /
 ## Reproduce
 ```bash
 python3 app.py demo                                   # baseline, no model
-python3 -m unittest discover -s tests -v              # 5 tests
+python3 -m unittest discover -s tests -v              # 17 tests
 python3 app.py add samples/receipt2_cafe.png --backend gguf   # real model
 python3 ui.py                                         # local UI, offline
 ```

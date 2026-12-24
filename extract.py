@@ -15,11 +15,31 @@ from pathlib import Path
 
 PROMPT = (Path(__file__).parent / "prompt.txt").read_text(encoding="utf-8").strip()
 
-MONEY = r"[-+]?\$?\s*(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})"
+MONEY = r"([-+]?)\$?\s*(\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})"
 
 
-def _money(s):
-    return round(float(s.replace(",", "")), 2)
+def _money(sign, s):
+    v = round(float(s.replace(",", "")), 2)
+    return -v if sign == "-" else v
+
+
+def _coerce_money(v):
+    """Model JSON may emit '$12.53', '1,234.56', '(5.40)' or junk.
+    Coerce deterministically; unparseable -> None (flagged downstream,
+    never guessed, never crashes the pipeline)."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return round(float(v), 2)
+    s = str(v).strip()
+    neg = s.startswith("(") and s.endswith(")")
+    s = s.strip("()").replace(",", "").replace("$", "").replace("€", "")
+    s = s.replace("£", "").strip()
+    try:
+        out = round(float(s), 2)
+    except ValueError:
+        return None
+    return -abs(out) if neg else out
 
 
 def extract_rule(ocr_text: str) -> dict:
@@ -40,7 +60,7 @@ def extract_rule(ocr_text: str) -> dict:
             if any(low.startswith(lab) for lab in labels):
                 mm = re.search(MONEY + r"\s*$", ln)
                 if mm:
-                    return _money(mm.group(1))
+                    return _money(mm.group(1), mm.group(2))
         return None
 
     subtotal = labelled("subtotal", "sub total")
@@ -56,7 +76,7 @@ def extract_rule(ocr_text: str) -> dict:
             continue
         mm = re.match(r"(.+?)\s+" + MONEY + r"\s*$", ln)
         if mm and not re.fullmatch(r"[\d\s./:-]+", mm.group(1)):
-            items.append({"name": mm.group(1).strip(), "amount": _money(mm.group(2))})
+            items.append({"name": mm.group(1).strip(), "amount": _money(mm.group(2), mm.group(3))})
     return {
         "merchant": merchant, "date": date, "currency": "USD",
         "items": items, "subtotal": subtotal, "tax": tax, "tip": tip, "total": total,
@@ -94,19 +114,25 @@ def normalize(data: dict) -> dict:
     """Coerce model JSON to schema; missing fields -> None, never guessed."""
     raw_date = data.get("date")
     if raw_date:
-        m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", str(raw_date).strip())
-        if m:  # deterministic format normalisation only, value unchanged
+        ds = str(raw_date).strip()
+        m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", ds)
+        m2 = re.fullmatch(r"(\d{4})/(\d{1,2})/(\d{1,2})", ds)
+        if m:  # MM/DD/YYYY per prompt; deterministic format change only
             raw_date = f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}"
+        elif m2:
+            raw_date = f"{m2.group(1)}-{int(m2.group(2)):02d}-{int(m2.group(3)):02d}"
+        # ambiguous DD.MM.YYYY etc. left as-is -> validate() flags it
     out = {"merchant": data.get("merchant"), "date": raw_date,
            "currency": data.get("currency") or "USD", "items": [],
            "subtotal": data.get("subtotal"), "tax": data.get("tax"),
            "tip": data.get("tip"), "total": data.get("total"),
            "evidence": data.get("evidence") or {}}
     for it in data.get("items") or []:
-        if isinstance(it, dict) and it.get("amount") is not None:
-            out["items"].append({"name": str(it.get("name", "")).strip(),
-                                 "amount": round(float(it["amount"]), 2)})
+        if isinstance(it, dict):
+            amt = _coerce_money(it.get("amount"))
+            if amt is not None:
+                out["items"].append({"name": str(it.get("name", "")).strip(),
+                                     "amount": amt})
     for k in ("subtotal", "tax", "tip", "total"):
-        if out[k] is not None:
-            out[k] = round(float(out[k]), 2)
+        out[k] = _coerce_money(out[k])
     return out
